@@ -1,0 +1,80 @@
+name: Android
+
+# Builds the ClipTro Android app (apps/android in vid-editor) for testing on a phone.
+# The runtime (node, FFmpeg, whisper.cpp, Python + yt-dlp for Android) takes a while to
+# build, so it is kept between runs until apps/android/scripts/make-runtime.py changes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "vid-editor branch, tag or commit to build"
+        required: true
+        type: string
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CLIPTRO_BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: yoni-crypto/vid-editor
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+      - name: Version
+        run: echo "CLIPTRO_VERSION=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build --filter='!@vid/site'
+
+      - uses: actions/cache@v4
+        id: runtime
+        with:
+          path: ${{ runner.temp }}/runtime
+          key: android-runtime-${{ hashFiles('apps/android/scripts/make-runtime.py') }}
+      - name: Runtime for Android (node, FFmpeg, whisper.cpp, Python)
+        if: steps.runtime.outputs.cache-hit != 'true'
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          sudo apt-get install -y pkg-config
+          python3 apps/android/scripts/make-runtime.py "$RUNNER_TEMP/runtime"
+      - run: node apps/android/scripts/prepare-engine.mjs "$RUNNER_TEMP/runtime"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.CLIPTRO_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/cliptro.jks"
+            echo "CLIPTRO_KEYSTORE=$RUNNER_TEMP/cliptro.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No CLIPTRO_KEYSTORE_B64 secret: the APK is signed with a throwaway key."
+          fi
+      - name: Build
+        working-directory: apps/android
+        env:
+          CLIPTRO_KEYSTORE_PASSWORD: ${{ secrets.CLIPTRO_KEYSTORE_PASSWORD }}
+        run: |
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/ClipTro-$CLIPTRO_VERSION-$CLIPTRO_BUILD.apk"
+          ls -la "$RUNNER_TEMP"/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClipTro-android-${{ env.CLIPTRO_VERSION }}-${{ github.run_number }}
+          path: ${{ runner.temp }}/ClipTro-*.apk
+          retention-days: 14
