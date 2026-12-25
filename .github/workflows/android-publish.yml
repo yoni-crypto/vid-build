@@ -1,0 +1,44 @@
+name: Android publish
+
+# Puts an Android build's APK on yoni-crypto/vid-releases as a direct download link
+# (a pre-release, so the computer app's updater never takes it for the newest version).
+# Run by the Android workflow after each build, or by hand for an earlier build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Android workflow run whose APK to publish"
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      run_id:
+        required: true
+        type: string
+    secrets:
+      RELEASE_TOKEN:
+        required: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+      RELEASE_REPO: yoni-crypto/vid-releases
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: apk
+          merge-multiple: true
+      - name: Publish
+        run: |
+          apk="$(ls apk/ClipTro-*.apk | head -1)"
+          name="$(basename "$apk" .apk)"
+          tag="android-${name#ClipTro-}"
+          gh release create "$tag" "$apk" -R "$RELEASE_REPO" --prerelease --latest=false \
+            --title "ClipTro for Android ${name#ClipTro-} (test build)" \
+            --notes "Test build of the Android app. On the phone: tap the APK below, allow installs from your browser once, then Install."
+          echo "https://github.com/$RELEASE_REPO/releases/download/$tag/$(basename "$apk")" | tee -a "$GITHUB_STEP_SUMMARY"

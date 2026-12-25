@@ -78,3 +78,11 @@ jobs:
           name: ClipTro-android-${{ env.CLIPTRO_VERSION }}-${{ github.run_number }}
           path: ${{ runner.temp }}/ClipTro-*.apk
           retention-days: 14
+
+  publish:
+    needs: apk
+    uses: ./.github/workflows/android-publish.yml
+    with:
+      run_id: ${{ github.run_id }}
+    secrets:
+      RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
