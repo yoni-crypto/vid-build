@@ -1,0 +1,56 @@
+name: Check installers
+
+# Installs a built release on each system and checks that every file the app protects is the one it expects.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to check, for example 0.4.26"
+        required: true
+        type: string
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Install it
+        run: |
+          mkdir work && cd work
+          case "$RUNNER_OS" in
+            Windows) pattern='*x64-setup.exe' ;;
+            macOS) pattern='ClipTro.app.tar.gz' ;;
+            Linux) pattern='*amd64.deb' ;;
+          esac
+          gh release download "app-v$VERSION" -R yoni-crypto/vid-releases -p "$pattern"
+          case "$RUNNER_OS" in
+            Windows) 7z x -y -oapp *setup.exe > /dev/null ;;
+            macOS) mkdir app && tar -xzf ClipTro.app.tar.gz -C app ;;
+            Linux) dpkg-deb -x *.deb app ;;
+          esac
+      - name: Compare the protected files
+        run: |
+          cd work
+          $(command -v python3 || command -v python) - <<'PY'
+          import hashlib, pathlib, sys
+          root = pathlib.Path('app')
+          server = next(root.rglob('server.mjs')); engine = server.parent
+          files = sorted(engine.glob('*.mjs')) + [p for p in sorted((engine / 'fonts/scenes').glob('*.png')) if p.name.startswith(('mark', 'made-with', 'ending'))]
+          binaries = [p for p in root.rglob('*') if p.is_file() and p.stat().st_size > 5_000_000 and p.suffix in ('', '.exe')]
+          best = 0
+          for binary in binaries:
+              data = binary.read_bytes()
+              found = [f for f in files if hashlib.sha256(f.read_bytes()).hexdigest().encode() in data]
+              print(binary, len(found), 'of', len(files))
+              best = max(best, len(found))
+          sys.exit(0 if len(files) >= 8 and best == len(files) else 1)
+          PY
