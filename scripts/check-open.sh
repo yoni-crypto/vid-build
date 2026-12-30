@@ -2,14 +2,14 @@
 # Opens the app again and again on a virtual phone, takes its parts away, and says what a person would see.
 P=com.yonicrypto.cliptro
 OUT=out; mkdir -p $OUT
-say() { echo; echo "=== $*"; adb shell log -t CHECK "'$*'"; }
+say() { echo; echo "=== $*"; adb shell log -t CHECK "'${*//\'/}'"; }
 shot() { adb exec-out screencap -p > $OUT/$1.png; }
 top() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | grep -oE "[a-z.]+/[A-Za-z.]+"; }
 open() { adb shell am start -W -n $P/.MainActivity --ez test true | grep -E "LaunchState|TotalTime|Activity:" | tr '\n' ' '; echo; }
 notes() { adb logcat -d -s ClipTro:I -v time | grep -oE "[0-9:.]+ .*ClipTro *\( *[0-9]+\): .*" | sed 's/I\/ClipTro *( *\([0-9]*\)): /\1 /' | tail -${1:-12}; }
 # Waits for one more line of a kind than there was before.
 count() { adb logcat -d -s ClipTro:I | grep -c ": $1"; }
-until_more() { local want=$(($2 + 1)); for i in $(seq ${3:-60}); do [ "$(count "$1")" -ge "$want" ] && { echo "$1 after ${i}s"; return 0; }; sleep 1; done; echo "!! no '$1' within ${3:-60}s"; return 1; }
+until_more() { local want=$(($2 + 1)) n; for n in $(seq ${3:-60}); do [ "$(count "$1")" -ge "$want" ] && { echo "$1 after ${n}s"; return 0; }; sleep 1; done; echo "!! no '$1' within ${3:-60}s"; return 1; }
 service() { adb shell dumpsys activity services $P/.EngineService | grep -oE "isForeground=[a-z]+|startRequested=[a-z]+" | sort -u | tr '\n' ' '; echo; }
 engine() { adb shell pidof $P:engine; }
 
@@ -25,13 +25,13 @@ say "first open, with only 25 s of background time allowed a day"
 for k in media_processing_fgs_timeout_duration data_sync_fgs_timeout_duration; do adb shell device_config put activity_manager $k 25000; done
 S=$(count shown); open; sleep 9; shot 1-first; service
 adb shell input keyevent HOME; sleep 45; echo "after leaving it for 45 s: $(engine) / $(service)"
-open; until_more shown $S 420; shot 2-home; notes
+open; until_more shown $S 420; shot 2-home; sleep 3; shot 2-home-later; notes
 sleep 40; echo "idle on screen: $(service)"
 
 say "close and open 4 times"
 for i in 1 2 3 4; do
   adb shell am force-stop $P; sleep 2; S=$(count shown)
-  adb shell screenrecord --time-limit 14 --bit-rate 8000000 /sdcard/open$i.mp4 & sleep 2
+  adb shell screenrecord --time-limit 20 --bit-rate 8000000 /sdcard/open$i.mp4 & sleep 2
   open; until_more shown $S 40; wait; adb pull /sdcard/open$i.mp4 $OUT/ > /dev/null
 done
 notes 16; shot 3-open
