@@ -60,6 +60,14 @@ A=$(adb shell pidof $P); S=$(count slides)
 adb shell settings put system font_scale 1.3; sleep 2; adb shell cmd uimode night no; sleep 2; adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 4; shot 9-turned
 adb shell settings put system user_rotation 0; adb shell settings put system font_scale 1.0; sleep 3; echo "same process: $A = $(adb shell pidof $P)"; shot 10-back
 
+say "an update goes on after ClipTro is allowed to install"
+D=/data/data/$P/cache/update; U=$(adb shell stat -c %U /data/data/$P | tr -d '\r')
+adb shell am force-stop $P; adb shell appops set $P REQUEST_INSTALL_PACKAGES deny
+adb push app.apk /data/local/tmp/u.apk > /dev/null; adb shell "mkdir -p $D && mv /data/local/tmp/u.apk $D/ClipTro-update.apk && touch $D/waiting && chown -R $U:$U $D && restorecon -R $D"
+open; sleep 4; echo "not allowed yet, in front: $(top), waiting: $(adb shell ls $D | tr '\n' ' ')"
+adb shell input keyevent HOME; sleep 1; adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; sleep 2
+open; sleep 6; echo "allowed, in front: $(top), left: $(adb shell ls $D | tr '\n' ' ')"; shot 11-update; adb shell input keyevent BACK; sleep 1
+
 echo; echo "################ windows of Android's own that opened over it"; adb logcat -d | grep -c "GrantPermissionsActivity"
 echo "################ exits"; adb shell dumpsys activity exit-info $P | grep -oE "process=[a-z.:]+|reason=[0-9]+ \([A-Z_ ]+\)|description=.*" | paste - - - | head -30
 echo "################ crashes"; adb logcat -d -b crash -v brief | grep -E "FATAL|Exception|Process:|at com.yonicrypto|Caused" | cut -c1-260 | head -40
